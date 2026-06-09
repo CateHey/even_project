@@ -2,17 +2,28 @@
 
 import { useMemo, useState } from "react";
 import { Sparkles, TrendingUp } from "lucide-react";
-import { GapInputs, computeRecovery, MODEL } from "@/lib/superModel";
+import {
+  GapInputs,
+  Assumptions,
+  computeRecovery,
+  DEFAULT_ASSUMPTIONS,
+} from "@/lib/superModel";
 import { aud, pct } from "@/lib/format";
 
-export function RecoverPanel({ inputs }: { inputs: GapInputs }) {
+export function RecoverPanel({
+  inputs,
+  assumptions = DEFAULT_ASSUMPTIONS,
+}: {
+  inputs: GapInputs;
+  assumptions?: Assumptions;
+}) {
   const [weekly, setWeekly] = useState(25);
-  const highFee = inputs.feeRate > MODEL.lowFee + 0.002;
+  const highFee = inputs.feeRate > assumptions.lowFee + 0.002;
   const [lowFee, setLowFee] = useState(highFee);
 
   const rec = useMemo(
-    () => computeRecovery(inputs, weekly, lowFee),
-    [inputs, weekly, lowFee]
+    () => computeRecovery(inputs, weekly, lowFee, assumptions),
+    [inputs, weekly, lowFee, assumptions]
   );
 
   return (
@@ -30,7 +41,7 @@ export function RecoverPanel({ inputs }: { inputs: GapInputs }) {
       <div className="mt-5 rounded-2xl bg-white/80 p-5">
         <div className="flex items-center gap-2 text-sm text-muted">
           <TrendingUp className="h-4 w-4 text-terra" />
-          Extra super by age {MODEL.retirementAge}
+          Extra super by age {assumptions.retirementAge}
         </div>
         <div className="mt-1 font-serif text-4xl font-semibold text-terra">
           +{aud(rec.recovered)}

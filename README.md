@@ -21,6 +21,8 @@ reasoning, and gives her one concrete, recoverable step.
 | **Projection chart** | Your path vs an "even playing field" path to age 67. |
 | **Recover it** | One recoverable step with live what-if levers (extra contributions, switch to a low-cost fund) that recompute how much of the gap you close. |
 | **even copilot** | A transparent chat that answers from *your* numbers, with citations, and never crosses into personal advice. |
+| **See & correct the assumptions** | A live transparency panel — open every lever behind your number (return, retirement age, pay gap, benchmark fee, drawdown) and change it yourself. The whole result recalculates. This is the "transparent and correctable" pillar made literal. |
+| **Peer context** | Your path vs an illustrative median balance for a woman your age, and vs the even path. |
 | **Check-ins** | The "reason to return" — turning a one-off check into ongoing monitoring. |
 
 ### The engine

@@ -284,9 +284,10 @@ export default function Home() {
             <div>
               <h3 className="text-lg font-semibold">Transparent &amp; correctable</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-paper/75">
-                Every figure shows its reasoning and source. When you correct
-                your situation, even learns — deep in the Australian super system,
-                not a generic chatbot.
+                Every figure shows its reasoning and source — and you can open
+                the assumptions and change them yourself. When you correct your
+                situation, even learns. Deep in the Australian super system, not a
+                generic chatbot.
               </p>
             </div>
           </div>

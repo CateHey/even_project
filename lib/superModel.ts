@@ -6,7 +6,8 @@
  *
  * Design principles (from the brief):
  *   - Transparent: every number traces back to a driver and an assumption.
- *   - Correctable: assumptions live in ONE place (MODEL) and can be overridden.
+ *   - Correctable: assumptions live in ONE place (DEFAULT_ASSUMPTIONS) and can
+ *     be overridden by the user at runtime (see the Assumptions panel).
  *   - Guidance, not advice: outputs are illustrative projections, not advice.
  *
  * The model runs a monthly compounding projection so it cleanly handles
@@ -15,24 +16,38 @@
  * exactly to the projected difference between "your path" and "your even path".
  */
 
-export const MODEL = {
+export interface Assumptions {
+  retirementAge: number;
+  returnRate: number; // gross annual investment return
+  wageGrowth: number; // annual wage growth
+  sgRate: number; // Super Guarantee
+  contribTax: number; // concessional contributions tax
+  lowFee: number; // a competitive low-cost fund
+  payGap: number; // gender pay gap flowing through the SG
+  pplAnnualPay: number; // annualised Paid Parental Leave pay
+  pplYears: number; // assumed PPL window per break
+  drawdownRate: number; // safe-withdrawal guide for retirement income
+}
+
+export const DEFAULT_ASSUMPTIONS: Assumptions = {
   retirementAge: 67,
-  // Long-run nominal assumptions for a "balanced" super investment option.
-  returnRate: 0.072, // gross annual investment return
-  wageGrowth: 0.032, // annual wage growth
-  sgRate: 0.12, // Super Guarantee — legislated 12% from 1 July 2025
-  contribTax: 0.15, // concessional contributions tax
-  lowFee: 0.0045, // a competitive low-cost fund (0.45% p.a.)
-  // The gender pay gap that flows through to the 12% SG. WGEA reports the
-  // national average total-remuneration gap well above this; we use a
-  // conservative base-salary figure so the model under-claims, not over-claims.
+  returnRate: 0.072, // long-run nominal "balanced" option
+  wageGrowth: 0.032,
+  sgRate: 0.12, // legislated 12% from 1 July 2025
+  contribTax: 0.15,
+  lowFee: 0.0045, // 0.45% p.a.
+  // WGEA reports the national average total-remuneration gap well above this;
+  // we use a conservative base-salary figure so the model under-claims.
   payGap: 0.119,
-  // Government Paid Parental Leave is paid at the national minimum wage and,
-  // before 1 July 2025, carried NO super. We treat the first 6 months of any
-  // caregiving break as PPL at this annualised pay.
+  // Government PPL is paid at the national minimum wage and, before 1 July 2025,
+  // carried NO super. We treat the first 6 months of any break as PPL.
   pplAnnualPay: 47000,
   pplYears: 0.5,
-} as const;
+  drawdownRate: 0.04, // the "4% rule"
+};
+
+/** Back-compat alias — older imports referenced MODEL. */
+export const MODEL = DEFAULT_ASSUMPTIONS;
 
 export interface GapInputs {
   age: number;
@@ -40,22 +55,17 @@ export interface GapInputs {
   currentSuper: number; // current super balance (AUD)
   careerBreakYears: number; // total years out of paid work for caregiving (incl. PPL)
   feeRate: number; // her fund's annual fee, e.g. 0.011 for 1.1%
-  // Optional levers used by the "recoverable step" what-if:
-  extraWeekly?: number; // extra after-tax-equivalent contribution per week
-  switchToLowFee?: boolean; // switch to MODEL.lowFee fund
+  extraWeekly?: number; // extra contribution per week (recoverable-step lever)
+  switchToLowFee?: boolean; // switch to the low-fee fund
 }
 
 export interface ProjectionScenario {
   income: number;
   currentSuper: number;
   feeRate: number;
-  /** career break window, in years, fully out of work (income 0, no super) */
-  fullBreakYears: number;
-  /** parental-leave window, in years (income = pplAnnualPay) */
-  pplYears: number;
-  /** whether super is paid during the parental-leave window */
-  pplSuperPaid: boolean;
-  /** extra weekly contribution */
+  fullBreakYears: number; // years fully out of work (income 0, no super)
+  pplYears: number; // parental-leave window, in years
+  pplSuperPaid: boolean; // whether super is paid during the PPL window
   extraWeekly: number;
 }
 
@@ -66,16 +76,18 @@ export interface ProjectionResult {
 
 /**
  * Monthly compounding projection from `age` to retirement.
- * The break/PPL window is assumed to start one year from now (forward-looking,
- * matching the "taking or planning a care break" primary segment).
+ * The break/PPL window is assumed to start one year from now (forward-looking).
  */
-export function project(age: number, s: ProjectionScenario): ProjectionResult {
-  const monthsTotal = Math.max(0, (MODEL.retirementAge - age) * 12);
-  const mReturn = Math.pow(1 + MODEL.returnRate, 1 / 12) - 1;
+export function project(
+  age: number,
+  s: ProjectionScenario,
+  a: Assumptions = DEFAULT_ASSUMPTIONS
+): ProjectionResult {
+  const monthsTotal = Math.max(0, (a.retirementAge - age) * 12);
+  const mReturn = Math.pow(1 + a.returnRate, 1 / 12) - 1;
   const mFee = s.feeRate / 12;
-  const mWage = Math.pow(1 + MODEL.wageGrowth, 1 / 12) - 1;
+  const mWage = Math.pow(1 + a.wageGrowth, 1 / 12) - 1;
 
-  // Break window (in months from now), starting 12 months out.
   const breakStart = 12;
   const pplMonths = Math.round(s.pplYears * 12);
   const breakMonths = Math.round(s.fullBreakYears * 12);
@@ -88,16 +100,14 @@ export function project(age: number, s: ProjectionScenario): ProjectionResult {
   ];
 
   for (let m = 0; m < monthsTotal; m++) {
-    // grow the existing balance, net of fees
     balance *= 1 + mReturn - mFee;
 
-    // determine this month's salary + super contribution
     const grownMonthlyIncome = (s.income / 12) * Math.pow(1 + mWage, m);
     let monthlyIncome: number;
     let superPaid: boolean;
 
     if (m >= breakStart && m < pplEnd) {
-      monthlyIncome = MODEL.pplAnnualPay / 12;
+      monthlyIncome = a.pplAnnualPay / 12;
       superPaid = s.pplSuperPaid;
     } else if (m >= pplEnd && m < breakEnd) {
       monthlyIncome = 0;
@@ -108,9 +118,8 @@ export function project(age: number, s: ProjectionScenario): ProjectionResult {
     }
 
     if (superPaid && monthlyIncome > 0) {
-      balance += monthlyIncome * MODEL.sgRate * (1 - MODEL.contribTax);
+      balance += monthlyIncome * a.sgRate * (1 - a.contribTax);
     }
-    // voluntary extra contribution every working month
     if (s.extraWeekly > 0 && monthlyIncome > 0) {
       balance += s.extraWeekly * (52 / 12);
     }
@@ -129,14 +138,15 @@ export function project(age: number, s: ProjectionScenario): ProjectionResult {
 export interface Driver {
   key: "payGap" | "careerBreak" | "unpaidSuper" | "fees";
   label: string;
-  amount: number; // dollars of the gap attributable to this driver
-  share: number; // 0..1 share of the total gap
+  amount: number;
+  share: number;
   reason: string;
   citation: string;
 }
 
 export interface GapResult {
   inputs: GapInputs;
+  assumptions: Assumptions;
   yourFinal: number;
   evenFinal: number;
   gap: number;
@@ -144,34 +154,58 @@ export interface GapResult {
   yourSeries: { age: number; balance: number }[];
   evenSeries: { age: number; balance: number }[];
   yearsToRetirement: number;
-  // illustrative "income each year in retirement" using the 4% rule
   yourRetirementIncome: number;
   evenRetirementIncome: number;
+  typicalForAge: number; // illustrative median balance for a woman her age
 }
 
-function splitBreak(careerBreakYears: number) {
-  const pplYears = Math.min(careerBreakYears, MODEL.pplYears);
+function splitBreak(careerBreakYears: number, a: Assumptions) {
+  const pplYears = Math.min(careerBreakYears, a.pplYears);
   const fullBreakYears = Math.max(0, careerBreakYears - pplYears);
   return { pplYears, fullBreakYears };
 }
 
 /**
- * Compute the gap and decompose it into four drivers via cumulative
- * counterfactuals. Each step removes one structural disadvantage; the delta it
- * produces is that driver's contribution. By construction the four drivers sum
- * to (evenFinal - yourFinal).
+ * Illustrative median super balance for an Australian woman at a given age,
+ * interpolated from ABS / APRA-style age-band figures. Context only.
  */
-export function computeGap(inputs: GapInputs): GapResult {
+export function typicalBalanceForAge(age: number): number {
+  const bands: [number, number][] = [
+    [22, 8000],
+    [30, 33000],
+    [40, 72000],
+    [50, 125000],
+    [60, 175000],
+    [67, 205000],
+  ];
+  if (age <= bands[0][0]) return bands[0][1];
+  if (age >= bands[bands.length - 1][0]) return bands[bands.length - 1][1];
+  for (let i = 0; i < bands.length - 1; i++) {
+    const [a0, v0] = bands[i];
+    const [a1, v1] = bands[i + 1];
+    if (age >= a0 && age <= a1) {
+      const t = (age - a0) / (a1 - a0);
+      return Math.round(v0 + t * (v1 - v0));
+    }
+  }
+  return bands[bands.length - 1][1];
+}
+
+/**
+ * Compute the gap and decompose it into four drivers via cumulative
+ * counterfactuals. The four drivers sum exactly to (evenFinal - yourFinal).
+ */
+export function computeGap(
+  inputs: GapInputs,
+  a: Assumptions = DEFAULT_ASSUMPTIONS
+): GapResult {
   const { age } = inputs;
-  const { pplYears, fullBreakYears } = splitBreak(inputs.careerBreakYears);
+  const { pplYears, fullBreakYears } = splitBreak(inputs.careerBreakYears, a);
   const extraWeekly = inputs.extraWeekly ?? 0;
-  // The benchmark "low-cost" fund should never be more expensive than her own —
-  // some users already sit below it. This keeps the fees driver non-negative and
-  // guarantees the drivers sum exactly to the gap.
-  const evenFee = Math.min(inputs.feeRate, MODEL.lowFee);
+  // The benchmark "low-cost" fund should never be more expensive than her own.
+  const evenFee = Math.min(inputs.feeRate, a.lowFee);
   const herFee = inputs.switchToLowFee ? evenFee : inputs.feeRate;
 
-  // S0 — your actual path
   const base: ProjectionScenario = {
     income: inputs.income,
     currentSuper: inputs.currentSuper,
@@ -181,37 +215,38 @@ export function computeGap(inputs: GapInputs): GapResult {
     pplSuperPaid: false,
     extraWeekly,
   };
-  const s0 = project(age, base).finalBalance;
+  const s0 = project(age, base, a).finalBalance;
 
-  // S1 — fix the pay gap (gross income up to the male-equivalent)
-  const evenIncome = inputs.income / (1 - MODEL.payGap);
-  const s1 = project(age, { ...base, income: evenIncome }).finalBalance;
-
-  // S2 — also pay super on parental leave
-  const s2 = project(age, {
-    ...base,
-    income: evenIncome,
-    pplSuperPaid: true,
-  }).finalBalance;
-
-  // S3 — also remove the career break (she keeps working & contributing)
-  const s3 = project(age, {
-    ...base,
-    income: evenIncome,
-    pplSuperPaid: true,
-    fullBreakYears: 0,
-    pplYears: 0,
-  }).finalBalance;
-
-  // S4 — also switch to a low-cost fund
-  const s4 = project(age, {
-    ...base,
-    income: evenIncome,
-    pplSuperPaid: true,
-    fullBreakYears: 0,
-    pplYears: 0,
-    feeRate: evenFee,
-  }).finalBalance;
+  const evenIncome = inputs.income / (1 - a.payGap);
+  const s1 = project(age, { ...base, income: evenIncome }, a).finalBalance;
+  const s2 = project(
+    age,
+    { ...base, income: evenIncome, pplSuperPaid: true },
+    a
+  ).finalBalance;
+  const s3 = project(
+    age,
+    {
+      ...base,
+      income: evenIncome,
+      pplSuperPaid: true,
+      fullBreakYears: 0,
+      pplYears: 0,
+    },
+    a
+  ).finalBalance;
+  const s4 = project(
+    age,
+    {
+      ...base,
+      income: evenIncome,
+      pplSuperPaid: true,
+      fullBreakYears: 0,
+      pplYears: 0,
+      feeRate: evenFee,
+    },
+    a
+  ).finalBalance;
 
   const dPayGap = Math.max(0, s1 - s0);
   const dUnpaid = Math.max(0, s2 - s1);
@@ -238,8 +273,9 @@ export function computeGap(inputs: GapInputs): GapResult {
       label: "Career breaks",
       amount: dBreak,
       share: dBreak / total,
-      reason:
-        `Time out of paid work for caregiving means ${fullBreakYears.toFixed(1)} year(s) of zero employer super, right in your highest-compounding decades.`,
+      reason: `Time out of paid work for caregiving means ${fullBreakYears.toFixed(
+        1
+      )} year(s) of zero employer super, right in your highest-compounding decades.`,
       citation: "ABS / Workplace Gender Equality Agency — caregiving breaks.",
     },
     {
@@ -256,48 +292,62 @@ export function computeGap(inputs: GapInputs): GapResult {
       label: "Fund fees",
       amount: dFees,
       share: dFees / total,
-      reason:
-        `Your fund charges ${(inputs.feeRate * 100).toFixed(2)}% a year. The difference vs a 0.45% fund looks tiny — but on a balance growing for ${MODEL.retirementAge - age} years, fee drag is one of the most recoverable parts of your gap.`,
+      reason: `Your fund charges ${(inputs.feeRate * 100).toFixed(
+        2
+      )}% a year. The difference vs a ${(a.lowFee * 100).toFixed(
+        2
+      )}% fund looks tiny — but on a balance growing for ${
+        a.retirementAge - age
+      } years, fee drag is one of the most recoverable parts of your gap.`,
       citation: "ASIC MoneySmart — the long-run impact of super fees.",
     },
-  ].sort((a, b) => b.amount - a.amount);
+  ].sort((x, y) => y.amount - x.amount);
 
-  const yourSeries = project(age, base).series;
-  const evenSeries = project(age, {
-    ...base,
-    income: evenIncome,
-    pplSuperPaid: true,
-    fullBreakYears: 0,
-    pplYears: 0,
-    feeRate: evenFee,
-  }).series;
+  const yourSeries = project(age, base, a).series;
+  const evenSeries = project(
+    age,
+    {
+      ...base,
+      income: evenIncome,
+      pplSuperPaid: true,
+      fullBreakYears: 0,
+      pplYears: 0,
+      feeRate: evenFee,
+    },
+    a
+  ).series;
 
   return {
     inputs,
+    assumptions: a,
     yourFinal,
     evenFinal,
     gap,
     drivers,
     yourSeries,
     evenSeries,
-    yearsToRetirement: MODEL.retirementAge - age,
-    yourRetirementIncome: yourFinal * 0.04,
-    evenRetirementIncome: evenFinal * 0.04,
+    yearsToRetirement: a.retirementAge - age,
+    yourRetirementIncome: yourFinal * a.drawdownRate,
+    evenRetirementIncome: evenFinal * a.drawdownRate,
+    typicalForAge: typicalBalanceForAge(age),
   };
 }
 
 /**
- * Compute the impact of a recoverable step: extra weekly contribution and/or
- * switching to a low-fee fund. Returns how many dollars and what % of the gap
- * it recovers.
+ * Impact of a recoverable step: extra weekly contribution and/or switching to
+ * a low-fee fund. Returns dollars and % of the gap it recovers.
  */
 export function computeRecovery(
   inputs: GapInputs,
   extraWeekly: number,
-  switchToLowFee: boolean
+  switchToLowFee: boolean,
+  a: Assumptions = DEFAULT_ASSUMPTIONS
 ) {
-  const baseline = computeGap({ ...inputs, extraWeekly: 0, switchToLowFee: false });
-  const improved = computeGap({ ...inputs, extraWeekly, switchToLowFee });
+  const baseline = computeGap(
+    { ...inputs, extraWeekly: 0, switchToLowFee: false },
+    a
+  );
+  const improved = computeGap({ ...inputs, extraWeekly, switchToLowFee }, a);
   const recovered = Math.max(0, improved.yourFinal - baseline.yourFinal);
   const newGap = Math.max(0, baseline.evenFinal - improved.yourFinal);
   const pctClosed = baseline.gap > 0 ? Math.min(1, recovered / baseline.gap) : 0;

@@ -51,6 +51,30 @@ export function GapReveal({ result }: { result: GapResult }) {
         </span>{" "}
         less to live on in retirement.
       </p>
+      <div className="mx-auto mt-7 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-2xl border border-paper/15 bg-paper/10 text-center">
+        <div className="bg-sage px-3 py-4">
+          <div className="text-xs text-paper/50">Typical woman, {result.inputs.age}</div>
+          <div className="mt-1 font-serif text-lg font-semibold text-paper/80">
+            {aud(result.typicalForAge, { compact: true })}
+          </div>
+          <div className="text-[10px] text-paper/40">now</div>
+        </div>
+        <div className="bg-sage px-3 py-4">
+          <div className="text-xs text-paper/50">Your path</div>
+          <div className="mt-1 font-serif text-lg font-semibold text-paper">
+            {aud(result.yourFinal, { compact: true })}
+          </div>
+          <div className="text-[10px] text-paper/40">at 67</div>
+        </div>
+        <div className="bg-sage px-3 py-4">
+          <div className="text-xs text-terra-light/80">Even path</div>
+          <div className="mt-1 font-serif text-lg font-semibold text-terra-light">
+            {aud(result.evenFinal, { compact: true })}
+          </div>
+          <div className="text-[10px] text-paper/40">at 67</div>
+        </div>
+      </div>
+
       <p className="mt-5 text-xs text-paper/40">
         Built from your inputs · {result.yearsToRetirement} years of compounding ·
         every driver explained below

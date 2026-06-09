@@ -16,7 +16,13 @@ import { DriverBreakdown } from "@/components/DriverBreakdown";
 import { ProjectionChart } from "@/components/ProjectionChart";
 import { RecoverPanel } from "@/components/RecoverPanel";
 import { Copilot } from "@/components/Copilot";
-import { GapInputs, computeGap } from "@/lib/superModel";
+import { AssumptionsPanel } from "@/components/AssumptionsPanel";
+import {
+  GapInputs,
+  Assumptions,
+  DEFAULT_ASSUMPTIONS,
+  computeGap,
+} from "@/lib/superModel";
 import { aud } from "@/lib/format";
 
 type Phase = "wizard" | "results";
@@ -24,10 +30,13 @@ type Phase = "wizard" | "results";
 export default function FindYourGap() {
   const [phase, setPhase] = useState<Phase>("wizard");
   const [inputs, setInputs] = useState<GapInputs | null>(null);
+  const [assumptions, setAssumptions] = useState<Assumptions>(
+    DEFAULT_ASSUMPTIONS
+  );
 
   const result = useMemo(
-    () => (inputs ? computeGap(inputs) : null),
-    [inputs]
+    () => (inputs ? computeGap(inputs, assumptions) : null),
+    [inputs, assumptions]
   );
 
   return (
@@ -117,15 +126,22 @@ export default function FindYourGap() {
                   </div>
                 </div>
                 <p className="text-xs text-muted sm:col-span-2">
-                  *Illustrative, using a 4% annual drawdown guide. Not a
-                  guarantee of future income.
+                  *Illustrative, using a{" "}
+                  {(assumptions.drawdownRate * 100).toFixed(0)}% annual drawdown
+                  guide. Not a guarantee of future income.
                 </p>
               </div>
+
+              {/* Transparency: see & correct the assumptions */}
+              <AssumptionsPanel
+                assumptions={assumptions}
+                onChange={setAssumptions}
+              />
             </div>
 
             {/* Right: recover + copilot */}
             <div className="space-y-6 lg:col-span-5">
-              <RecoverPanel inputs={inputs} />
+              <RecoverPanel inputs={inputs} assumptions={assumptions} />
               <Copilot result={result} />
             </div>
           </div>
